@@ -1,54 +1,41 @@
 from pathlib import Path
-import hashlib
-import re
-import subprocess
-import zipfile
+import json, re, subprocess, hashlib, zipfile, tempfile
 
-def select_jar():
-    # Walk first-parent history so a merged upload takes effect at the merge.
-    jars = {p.as_posix(): p for p in Path("packages").glob("*.jar")}
-    if not jars:
-        raise SystemExit("No player JAR in packages/")
-    log = subprocess.check_output(["git", "log", "--first-parent", "--format=format:COMMIT", "--name-only",
-                                   "--no-renames", "--", "packages/*.jar"], text=True)
-    for commit in log.split("COMMIT\n"):
-        changed = set(commit.splitlines()).intersection(jars)
-        if len(changed) > 1:
-            raise SystemExit("Upload only one player JAR per commit")
-        if changed:
-            return jars[changed.pop()]
-    raise SystemExit("Unable to identify newest JAR")
-
-def generate(jar):
-    if jar.is_symlink() or not re.fullmatch(r"[A-Za-z0-9]{8}\.jar", jar.name):
-        raise SystemExit("Use an eight-character alphanumeric JAR name")
-    with zipfile.ZipFile(jar) as archive:
-        if "META-INF/mods.toml" not in archive.namelist() or "plugin.yml" in archive.namelist():
-            raise SystemExit("Expected a Forge mod")
-    digest = hashlib.sha256(jar.read_bytes()).hexdigest()
-    check = jar.with_suffix(".jar.sha256")
-    checksum = f"{digest}  {jar.name}\n"
-    if check.is_symlink():
-        raise SystemExit("Unexpected symlink")
-    if check.exists() and check.read_text().split()[:1] != [digest] and subprocess.check_output(
-            ["git", "log", "-1", "--format=%H", "--", str(jar), str(check)]) == subprocess.check_output(
-            ["git", "log", "-1", "--format=%H", "--", str(check)]):
-        raise SystemExit("Checksum mismatch; replace the checksum together with the JAR")
-    check.write_bytes(checksum.encode())
-    url = f"/packages/{jar.name}?v={digest[:16]}"
-    out = Path("packages/latest")
-    out.mkdir(exist_ok=True)
-    (out / "index.html").write_text(f"""<!doctype html>
+repo = "CreaVerseTech/creaversetech.github.io"
+release = json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/releases/latest"]))
+tag = release["tag_name"]
+if not re.fullmatch(r"client-[A-Za-z0-9._-]+", tag):
+    raise SystemExit("Expected a client release")
+asset, = [a for a in release["assets"] if a["name"].endswith(".zip")]
+name = asset["name"]
+if not re.fullmatch(r"[A-Za-z0-9]{8}\.zip", name):
+    raise SystemExit("Invalid client ZIP name")
+url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+with tempfile.TemporaryDirectory() as tmp:
+    subprocess.run(["gh","release","download",tag,"-R",repo,"-p",name,"-D",tmp],check=True)
+    file = Path(tmp)/name
+    with file.open("rb") as f:
+        digest = hashlib.file_digest(f,"sha256").hexdigest()
+    if asset["digest"] != "sha256:"+digest:
+        raise SystemExit("ZIP digest mismatch")
+    with zipfile.ZipFile(file) as z:
+        files = set(z.namelist())
+        if not {"launch.bat","classpath.txt","runtime/bin/javaw.exe","mods/m6h3j1y8.jar"} <= files:
+            raise SystemExit("Incomplete client")
+        for folder in ("assets/", "versions/", "libraries/", "natives/"):
+            if not any(n.startswith(folder) for n in files):
+                raise SystemExit("Missing " + folder)
+        if z.testzip() is not None:
+            raise SystemExit("Damaged ZIP")
+out = Path("packages/latest")
+out.mkdir(parents=True,exist_ok=True)
+(out/"index.html").write_text(f"""<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>下载神战模组</title>
+<title>神战完整客户端</title>
 <meta http-equiv="refresh" content="0;url={url}">
 <p>如果下载没有自动开始，请点击下方链接。</p>
-<a href="{url}" download>下载神战模组</a> · <a href="/packages/latest.sha256">SHA-256</a>
+<a href="{url}">下载 Windows 完整客户端 ZIP</a> · <a href="/packages/latest.sha256">SHA-256</a>
 </html>
-""", encoding="utf-8")
-    Path("packages/latest.sha256").write_bytes(checksum.encode())
-    print(url)
-
-if __name__ == "__main__":
-    generate(select_jar())
+""",encoding="utf8")
+Path("packages/latest.sha256").write_bytes(f"{digest}  {name}\n".encode())
