@@ -29,7 +29,7 @@ jobs:
       - name: Verify Forge package and update latest
         run: |
           python3 .github/scripts/latest.py
-          git add -- latest/index.html latest.sha256 packages/*.jar.sha256
+          git add -- packages/latest/index.html packages/latest.sha256 packages/*.jar.sha256
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

@@ -36,7 +36,7 @@ def generate(jar):
         raise SystemExit("Checksum mismatch; replace the checksum together with the JAR")
     check.write_bytes(checksum.encode())
     url = f"/packages/{jar.name}?v={digest[:16]}"
-    out = Path("latest")
+    out = Path("packages/latest")
     out.mkdir(exist_ok=True)
     (out / "index.html").write_text(f"""<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8">
@@ -44,10 +44,10 @@ def generate(jar):
 <title>下载神战模组</title>
 <meta http-equiv="refresh" content="0;url={url}">
 <p>如果下载没有自动开始，请点击下方链接。</p>
-<a href="{url}" download>下载神战模组</a> · <a href="/latest.sha256">SHA-256</a>
+<a href="{url}" download>下载神战模组</a> · <a href="/packages/latest.sha256">SHA-256</a>
 </html>
 """, encoding="utf-8")
-    Path("latest.sha256").write_bytes(checksum.encode())
+    Path("packages/latest.sha256").write_bytes(checksum.encode())
     print(url)
 
 if __name__ == "__main__":
